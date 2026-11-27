@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "ذكّرني | مواقيت الصلاة والأذكار",
+  "short_name": "ذكّرني",
+  "description": "مواقيت الصلاة، الأذان، الأذكار، الورد القرآني والسبحة.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f6f1",
+  "theme_color": "#103a30",
+  "icons": [
+    { "src": "icons/icon192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
