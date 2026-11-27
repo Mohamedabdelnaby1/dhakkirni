@@ -344,12 +344,16 @@ async function readWird() {
   }
 }
 
-function renderAzkar(now) {
-  const group = AZKAR[azkarMode];
+function getAzkarScope(now) {
   const session = $('azkar-prayer').value || 'manual';
   const timezone = azkarMode === 'afterPrayer' ? calendar?.zone ?? locationFor(state.settings).zone : undefined;
   const day = localParts(now, timezone).day;
-  azkarScope = azkarMode + ':' + day + (azkarMode === 'afterPrayer' ? ':' + session : '');
+  return azkarMode + ':' + day + (azkarMode === 'afterPrayer' ? ':' + session : '');
+}
+
+function renderAzkar(now) {
+  const group = AZKAR[azkarMode];
+  azkarScope = getAzkarScope(now);
   if (azkarMode !== lastAzkarSignature) {
     lastAzkarSignature = azkarMode;
     $('azkar-prayer-label').hidden = azkarMode !== 'afterPrayer';
@@ -698,6 +702,7 @@ async function init() {
     const now = Date.now();
     if (personalDay !== localParts(now).day) render();
     else refreshPrayerClock(now);
+    if (activeView === 'azkar' && azkarScope !== getAzkarScope(now)) renderAzkar(now);
     if (state.snoozedUntil && state.snoozedUntil <= now && activeView === 'wird') syncReadingButtons(now);
   }, 1000);
   setInterval(() => {

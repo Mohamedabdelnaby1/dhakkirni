@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const prefix = 'dhakkirni-shell:' + scope;
-const version = prefix + ':4.0.0';
+const version = prefix + ':4.0.0-r2';
 const files = [
   'index.html', 'app.css', 'app.js', 'content.js', 'core.js', 'data.js', 'player.js', 'web-state.js',
   'manifest.webmanifest', 'icons/icon16.png', 'icons/icon128.png', 'icons/icon192.png',
