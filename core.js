@@ -264,8 +264,8 @@ function fastingReason(day, calendar) {
   return reasons.join(' · ');
 }
 
-export function claimReminders(state, calendar, now, zone = calendar?.zone) {
-  const personalDay = localParts(now).day;
+export function claimReminders(state, calendar, now, zone = calendar?.zone, personalZone) {
+  const personalDay = localParts(now, personalZone).day;
   const { day, minute } = localParts(now, zone);
   const tomorrow = shiftDay(day, 1);
   const settings = state.settings;

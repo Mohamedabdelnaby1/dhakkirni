@@ -1,8 +1,13 @@
+importScripts('./notification-store.js');
+
 const scope = self.registration.scope;
 const prefix = 'dhakkirni-shell:' + scope;
-const version = prefix + ':4.0.0-r2';
+const version = prefix + ':4.1.0-local';
 const files = [
   'index.html', 'app.css', 'app.js', 'content.js', 'core.js', 'data.js', 'player.js', 'web-state.js',
+  'notification-store.js', 'notifications.js', 'android-plan.js', 'icons/ui.svg', 'icons/prayer-arch.svg',
+  'vendor/prayer.mjs', 'assets/quran-uthmani.json',
+  'fonts/sans-arabic.woff2', 'fonts/naskh-arabic.woff2',
   'manifest.webmanifest', 'icons/icon16.png', 'icons/icon128.png', 'icons/icon192.png',
   'icons/icon512.png', 'icons/maskable512.png',
   'audio/adhan.mp3', 'audio/adhan-fajr.mp3', 'audio/dhikr-tone.mp3',
@@ -58,12 +63,23 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate' || assets.has(request.url)) event.respondWith(serve(request));
 });
 
+const routes = /^(prayer|wird|azkar-morning|azkar-evening|daily|notifications)$/;
+
+async function announceInbox() {
+  try { await DhakkirniNotificationStore.badge(); } catch { /* Notifications can still display without local history. */ }
+  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of clients) client.postMessage({ type: 'inboxChanged' });
+}
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const view = event.notification.data?.view ?? 'prayer';
-  if (!/^(prayer|wird|azkar-morning|azkar-evening|daily)$/.test(view)) return;
+  if (!routes.test(view)) return;
   const url = new URL('./#' + view, scope).href;
   event.waitUntil((async () => {
+    if (event.notification.data?.id) {
+      try { await DhakkirniNotificationStore.read(event.notification.data.id); await announceInbox(); } catch { /* Opening the target still works. */ }
+    }
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const root = new URL(scope).pathname;
     const existing = clients.find(client => [root, root + 'index.html'].includes(new URL(client.url).pathname));

@@ -1,15 +1,14 @@
 {
   "manifest_version": 3,
   "name": "ذكّرني | مواقيت الصلاة والأذكار",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "minimum_chrome_version": "116",
   "description": "مواقيت الصلاة، الأذان، الأذكار، الورد القرآني والسبحة.",
   "action": { "default_title": "ذكّرني", "default_popup": "index.html" },
   "background": { "service_worker": "background.js", "type": "module" },
   "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "permissions": ["storage", "alarms", "notifications", "offscreen", "geolocation"],
-  "host_permissions": ["https://api.aladhan.com/*", "https://api.alquran.cloud/*"],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self' https://api.aladhan.com https://api.alquran.cloud; img-src 'self'; media-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
   }
 }

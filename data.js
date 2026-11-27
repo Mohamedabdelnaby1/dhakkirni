@@ -1,151 +1,101 @@
-import { PRAYERS } from './content.js';
+import { CalculationMethod, CalculationParameters, Coordinates, HighLatitudeRule, Madhab, PolarCircleResolution, PrayerTimes, tzLookup } from './vendor/prayer.mjs';
+import { METHODS, PRAYERS } from './content.js';
 import { calculationKey, localParts, locationFor, shiftDay } from './core.js';
 
-const pending = new Map();
-const retryAt = new Map();
-const scope = new URL('./', import.meta.url).pathname;
+const hijriFormatter = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+  timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric',
+});
+const months = ['محرّم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى', 'جمادى الآخرة',
+  'رجب', 'شعبان', 'رمضان', 'شوّال', 'ذو القعدة', 'ذو الحجة'];
+const presets = {
+  2: CalculationMethod.NorthAmerica, 3: CalculationMethod.MuslimWorldLeague,
+  4: CalculationMethod.UmmAlQura, 5: CalculationMethod.Egyptian,
+  8: () => new CalculationParameters('Gulf', 19.5, 0, 90),
+  9: CalculationMethod.Kuwait, 10: CalculationMethod.Qatar, 16: CalculationMethod.Dubai,
+  23: () => new CalculationParameters('Jordan', 18, 18),
+};
+let quranRequest;
+let resolvedPlace;
+let resolvedKey;
 
-export function clearCalendarRetry() {
-  for (const url of retryAt.keys()) {
-    if (url.startsWith('https://api.aladhan.com/')) retryAt.delete(url);
-  }
+function hijriDate(date) {
+  const values = Object.fromEntries(hijriFormatter.formatToParts(Date.parse(date + 'T12:00:00Z'))
+    .map(({ type, value }) => [type, value]));
+  return { day: +values.day, month: +values.month, year: +values.year, name: months[values.month - 1] };
 }
 
-async function fetchJSON(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(10_000), credentials: 'omit', referrerPolicy: 'no-referrer',
-  });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  const json = await response.json();
-  if (json.code !== 200) throw new Error('Unexpected response');
-  return json.data;
+function inferMethod(zone) {
+  const regions = { 'Africa/Cairo': 5, 'Asia/Riyadh': 4, 'Asia/Kuwait': 9,
+    'Asia/Qatar': 10, 'Asia/Dubai': 16, 'Asia/Amman': 23, 'Asia/Bahrain': 8 };
+  return regions[zone] ?? (zone.startsWith('America/') ? 2 : 3);
 }
 
-async function openCache(kind) {
-  try {
-    return await globalThis.caches?.open('dhakkirni-data-v1:' + scope + ':' + kind);
-  } catch {
-    return null;
-  }
-}
-
-async function cached(url, kind, limit, fetchValue) {
-  const cache = await openCache(kind);
-  try {
-    const hit = await cache?.match(url);
-    if (hit) return await hit.json();
-  } catch {
-    // Private browsing or full storage can leave the network usable.
-  }
-  if (pending.has(url)) return pending.get(url);
-  if ((retryAt.get(url) ?? 0) > Date.now()) throw new Error('Retry cooldown');
-  const request = (async () => {
+export function offlinePlace(settings) {
+  const key = calculationKey(settings);
+  if (key === resolvedKey) return resolvedPlace;
+  const place = locationFor(settings);
+  let zone = place.zone;
+  if (!zone) {
     try {
-      const value = await fetchValue();
-      try {
-        if (cache) {
-          await cache.put(url, new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } }));
-          const keys = await cache.keys();
-          await Promise.all(keys.slice(0, Math.max(0, keys.length - limit)).map(key => cache.delete(key)));
-        }
-      } catch {
-        // Failed offline storage must not hide a successful network response.
-      }
-      return value;
-    } catch (error) {
-      if (retryAt.size > 80) retryAt.clear();
-      retryAt.set(url, Date.now() + (kind === 'calendar' ? 45_000 : 1_000));
-      throw error;
-    } finally {
-      pending.delete(url);
+      zone = tzLookup(place.lat, place.lon);
+      localParts(Date.now(), zone);
+    } catch {
+      zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     }
-  })();
-  pending.set(url, request);
-  return request;
+  }
+  const method = settings.method || inferMethod(zone);
+  resolvedPlace = { ...place, zone, method, key };
+  resolvedKey = key;
+  return resolvedPlace;
 }
 
-function calendarURL(settings, month) {
-  const place = locationFor(settings);
-  const [year, number] = month.split('-');
-  const url = new URL('https://api.aladhan.com/v1/calendar/' + year + '/' + Number(number));
-  url.searchParams.set('latitude', String(place.lat));
-  url.searchParams.set('longitude', String(place.lon));
-  url.searchParams.set('iso8601', 'true');
-  url.searchParams.set('school', String(settings.school));
-  if (place.zone) url.searchParams.set('timezonestring', place.zone);
-  if (settings.method) url.searchParams.set('method', String(settings.method));
-  return url.href;
+export function localDayTimings(date, place, school) {
+  const [year, month, day] = date.split('-').map(Number);
+  const civilDate = new Date(year, month - 1, day, 12);
+  const coordinates = new Coordinates(place.lat, place.lon);
+  const parameters = (presets[place.method] ?? CalculationMethod.MuslimWorldLeague)();
+  const hijri = hijriDate(date);
+  if (place.method === 4 && hijri.month === 9) parameters.ishaInterval = 120;
+  parameters.madhab = school === 1 ? Madhab.Hanafi : Madhab.Shafi;
+  parameters.highLatitudeRule = HighLatitudeRule.recommended(coordinates);
+  parameters.polarCircleResolution = PolarCircleResolution.AqrabYaum;
+  const prayers = new PrayerTimes(coordinates, civilDate, parameters);
+  const timings = {};
+  for (const key of Object.keys(PRAYERS)) {
+    const at = prayers[key.toLowerCase()].getTime();
+    if (!Number.isFinite(at)) throw new Error('Could not calculate ' + key);
+    const { minute } = localParts(at, place.zone);
+    const clock = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+    timings[key] = { at, clock };
+  }
+  return { timings, hijri };
 }
 
-export function parseCalendar(rows, month) {
-  if (!Array.isArray(rows) || !rows.length) throw new Error('Empty calendar');
-  const zone = rows[0].meta?.timezone;
-  if (typeof zone !== 'string' || !zone) throw new Error('Missing time zone');
-  localParts(Date.now(), zone);
+export async function loadCalendar(settings, now = Date.now()) {
+  const place = offlinePlace(settings);
+  const date = localParts(now, place.zone).day;
   const days = {};
-  for (const row of rows) {
-    const [day, mon, year] = String(row.date?.gregorian?.date ?? '').split('-');
-    const date = year + '-' + mon + '-' + day;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.slice(0, 7) !== month || days[date]) {
-      throw new Error('Invalid calendar date');
-    }
-    const timings = {};
-    for (const key of Object.keys(PRAYERS)) {
-      const iso = row.timings?.[key];
-      if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-]\d{2}:\d{2})$/.test(iso)) {
-        throw new Error('Invalid time for ' + key);
-      }
-      const at = Date.parse(iso);
-      if (!Number.isFinite(at)) throw new Error('Invalid timestamp');
-      timings[key] = { at, clock: iso.slice(11, 16) };
-    }
-    const h = row.date.hijri ?? {};
-    const hijri = +h.day >= 1 && +h.day <= 30 && +h.month?.number >= 1 && +h.month?.number <= 12
-      ? { day: +h.day, month: +h.month.number, name: String(h.month.ar ?? ''), year: +h.year } : null;
-    days[date] = { timings, hijri };
+  for (const offset of [-1, 0, 1]) {
+    const day = shiftDay(date, offset);
+    days[day] = localDayTimings(day, place, settings.school);
   }
-  const method = rows[0].meta?.method;
-  return { zone, days, method: String(method?.name ?? ''), methodId: Number(method?.id) };
-}
-
-async function monthly(settings, month) {
-  const url = calendarURL(settings, month);
-  return cached(url, 'calendar', 16, async () => parseCalendar(await fetchJSON(url), month));
-}
-
-export async function loadCalendar(settings, now = Date.now(), knownZone) {
-  const place = locationFor(settings);
-  const provisionalDay = localParts(now, place.zone ?? knownZone).day;
-  const initialMonth = provisionalDay.slice(0, 7);
-  const first = await monthly(settings, initialMonth);
-  const day = localParts(now, first.zone).day;
-  const actualMonth = day.slice(0, 7);
-  const main = actualMonth === initialMonth ? first : await monthly(settings, actualMonth);
-  if (!main.days[day]) throw new Error('Current day missing');
-  const nearby = new Set([shiftDay(day, -1).slice(0, 7), shiftDay(day, 1).slice(0, 7)]);
-  nearby.delete(actualMonth);
-  const adjacent = await Promise.allSettled([...nearby].map(month =>
-    month === initialMonth ? first : monthly(settings, month)));
-  const days = { ...main.days };
-  for (const neighbor of adjacent) {
-    if (neighbor.status === 'fulfilled' && neighbor.value.zone === main.zone) Object.assign(days, neighbor.value.days);
-  }
-  return { ...main, days, place, key: calculationKey(settings) };
+  return { place, zone: place.zone, days, key: place.key, methodId: place.method, method: METHODS[place.method] };
 }
 
 export async function loadQuranPage(page) {
   if (!Number.isInteger(page) || page < 1 || page > 604) throw new RangeError('Invalid page');
-  const url = 'https://api.alquran.cloud/v1/page/' + page + '/quran-uthmani';
-  return cached(url, 'quran', 604, async () => {
-    const result = await fetchJSON(url);
-    if (!Array.isArray(result?.ayahs) || !result.ayahs.length || result.number !== page || result.edition?.identifier !== 'quran-uthmani') {
-      throw new Error('Invalid Quran page');
-    }
-    return result.ayahs.map(ayah => {
-      if (!Number.isInteger(ayah.numberInSurah) || ayah.page !== page || typeof ayah.text !== 'string' || typeof ayah.surah?.name !== 'string') {
-        throw new Error('Invalid ayah');
-      }
-      return { surah: ayah.surah.name, text: ayah.text, number: ayah.numberInSurah };
-    });
-  });
+  if (!quranRequest) {
+    quranRequest = fetch(new URL('./assets/quran-uthmani.json', import.meta.url), { credentials: 'same-origin' })
+      .then(response => {
+        if (!response.ok) throw new Error('Quran file unavailable');
+        return response.json();
+      })
+      .then(data => {
+        if (data.pages?.length !== 604) throw new Error('Quran data invalid');
+        return data;
+      })
+      .catch(error => { quranRequest = undefined; throw error; });
+  }
+  const data = await quranRequest;
+  return data.pages[page - 1].map(([surah, number, text]) => ({ surah: data.surahs[surah], number, text }));
 }

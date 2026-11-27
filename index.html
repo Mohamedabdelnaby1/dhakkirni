@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#103a30">
+  <meta name="theme-color" content="#f6f5ef">
   <meta name="description" content="ذكّرني لمواقيت الصلاة والأذان والأذكار والورد اليومي والسبحة.">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self' https://api.aladhan.com https://api.alquran.cloud; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>ذكّرني | مواقيت الصلاة والأذكار</title>
   <link rel="icon" href="icons/icon16.png" sizes="16x16">
   <link rel="apple-touch-icon" href="icons/icon192.png">
@@ -19,22 +19,17 @@
   <div class="shell">
     <header class="header">
       <a class="brand" href="#prayer">
-        <img src="icons/icon128.png" width="54" height="54" alt="">
+        <img src="icons/icon128.png" width="44" height="44" alt="">
         <span><strong>ذكّرني</strong><small>مواقيت الصلاة والأذكار</small></span>
       </a>
-      <div class="header-actions">
-        <button type="button" id="help">دليل الاستخدام</button>
-        <button type="button" id="install" class="primary">تثبيت التطبيق</button>
-        <a class="button" href="#settings" data-view="settings">الإعدادات</a>
-      </div>
+      <a class="bell-link" href="#notifications" aria-label="الإشعارات" data-view="notifications"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#bell"/></svg><span id="notice-badge" aria-hidden="true" hidden></span></a>
     </header>
     <nav class="nav" aria-label="أقسام ذكّرني">
-      <a href="#prayer" data-view="prayer" aria-current="page">الصلاة</a>
-      <a href="#wird" data-view="wird">الورد</a>
-      <a href="#azkar" data-view="azkar">الأذكار</a>
-      <a href="#tasbih" data-view="tasbih">السبحة</a>
-      <a href="#daily" data-view="daily">آية وقبلة</a>
-      <a href="#stats" data-view="stats">إحصائياتي</a>
+      <a href="#prayer" data-view="prayer" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#today"/></svg>اليوم</a>
+      <a href="#wird" data-view="wird"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#book"/></svg>الورد</a>
+      <a href="#azkar" data-view="azkar"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#spark"/></svg>الأذكار</a>
+      <a href="#tasbih" data-view="tasbih"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#beads"/></svg>السبحة</a>
+      <a href="#more" data-view="more"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#grid"/></svg>المزيد</a>
     </nav>
     <p id="app-status" class="status banner" role="status" hidden></p>
     <div class="notice banner" id="notice" hidden>
@@ -45,27 +40,28 @@
 
     <main id="main" tabindex="-1">
       <section id="view-prayer" aria-label="الصلاة">
-        <div class="location-bar card">
-          <label for="city">المدينة</label>
-          <select id="city"></select>
-          <button type="button" id="locate">استخدم موقعي</button>
+        <div class="today-head">
+          <div class="today-date"><p id="hijri" class="hijri">جاري تحميل التاريخ الهجري</p><p id="gregorian" class="gregorian"></p></div>
+          <div class="location-bar">
+            <label for="city" class="sr-only">المدينة</label>
+            <svg class="icon location-pin" aria-hidden="true"><use href="icons/ui.svg#pin"/></svg>
+            <select id="city"></select>
+            <button type="button" id="locate" class="icon-button" aria-label="استخدم موقعي" title="استخدم موقعي"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#target"/></svg></button>
+          </div>
+          <p class="status location-status" id="location-status" role="status"></p>
           <button type="button" id="retry-calendar" hidden>إعادة التحميل</button>
-          <p class="status" id="location-status" role="status"></p>
         </div>
         <div class="prayer-grid">
           <div class="hero">
-            <p id="hijri" class="hijri">جاري تحميل التاريخ الهجري</p>
-            <p id="gregorian" class="gregorian"></p>
             <div class="hero-content">
-              <p class="hero-label">الصلاة القادمة</p>
+              <p class="hero-label"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#clock"/></svg>الصلاة القادمة</p>
               <h1 id="next-name">—</h1>
-              <time id="countdown" class="countdown" dir="ltr" aria-label="الوقت المتبقي">--:--:--</time>
-              <p id="next-detail" class="hero-detail">حسب توقيت المدينة المحددة</p>
+              <div class="hero-count"><time id="countdown" class="countdown" dir="ltr" aria-label="الوقت المتبقي">--:--:--</time><p id="next-detail" class="hero-detail">حسب توقيت المدينة المحددة</p></div>
             </div>
           </div>
           <div class="card schedule">
             <div class="section-head">
-              <h2>مواقيت اليوم</h2>
+              <h2><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#clock"/></svg>مواقيت اليوم</h2>
               <span class="muted" id="schedule-location"></span>
             </div>
             <ul id="prayer-list" class="prayer-list" aria-label="مواقيت الصلاة"></ul>
@@ -74,7 +70,7 @@
         </div>
         <div class="activity-grid">
           <div class="card">
-            <div class="section-head"><h2>اذكر الله</h2><a href="#azkar">كل الأذكار</a></div>
+            <div class="section-head"><h2><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#spark"/></svg>اذكر الله</h2><a href="#azkar">كل الأذكار</a></div>
             <button type="button" class="dhikr-button" id="manual">
               <span id="manual-text"></span>
               <small>اضغط بعد القراءة للانتقال إلى الذكر التالي</small>
@@ -83,12 +79,12 @@
             <button type="button" id="salawat-now">سجّل صلاة على النبي ﷺ</button>
           </div>
           <div class="card">
-            <div class="section-head"><h2>التذكيرات</h2><a href="#settings">إعدادات التنبيه</a></div>
+            <div class="section-head"><h2><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#bell"/></svg>التذكيرات</h2><a href="#notifications">مركز الإشعارات</a></div>
             <p id="reminder-status" class="muted"></p>
             <p class="fine" id="audio-state" role="status"></p>
             <div class="actions" id="activate-actions">
               <button type="button" id="enable-sound" class="primary">تفعيل الصوت</button>
-              <button type="button" id="enable-notifications">السماح بالإشعارات</button>
+              <a class="button" href="#notifications" id="notifications-shortcut">تفعيل الإشعارات</a>
             </div>
             <div class="actions">
               <button type="button" data-stop>إيقاف الصوت</button>
@@ -102,13 +98,50 @@
         </div>
       </section>
 
+      <section class="page" id="view-notifications" hidden aria-labelledby="notifications-heading">
+        <div class="page-title"><span class="section-icon"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#bell"/></svg></span><div><h1 id="notifications-heading" tabindex="-1">الإشعارات</h1><p>التذكيرات وحالة الإشعارات على هذا الجهاز</p></div></div>
+        <div class="notification-layout">
+          <div class="card notification-card">
+            <h2>إشعارات الجهاز</h2>
+            <p id="push-status" class="push-status" role="status"></p>
+            <p id="push-help" class="fine"></p>
+            <div class="actions">
+              <button type="button" class="primary" id="enable-notifications">تفعيل الإشعارات</button>
+              <button type="button" id="test-notification" hidden>إرسال إشعار تجريبي</button>
+              <button type="button" id="disable-notifications" hidden>إيقاف إشعارات الجهاز</button>
+              <button type="button" id="push-install" hidden>طريقة التثبيت</button>
+            </div>
+            <p id="push-feedback" class="status" role="status"></p>
+            <a class="button quiet-link" href="#settings"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#sliders"/></svg>أنواع التنبيهات ووضع النوم</a>
+          </div>
+          <div class="card inbox-card">
+            <div class="section-head"><h2>آخر الإشعارات</h2><button id="mark-notifications" type="button" hidden>تعليم كمقروء</button></div>
+            <p id="inbox-empty" class="fine">ستظهر هنا الإشعارات التي تصل على هذا الجهاز.</p>
+            <ul id="inbox-list" class="inbox-list" aria-label="آخر الإشعارات"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="view-more" hidden aria-labelledby="more-heading">
+        <div class="page-title"><span class="section-icon"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#grid"/></svg></span><div><h1 id="more-heading" tabindex="-1">المزيد</h1></div></div>
+        <div class="menu">
+          <a href="#daily"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#compass"/></svg><span><strong>آية اليوم والقبلة</strong><small>آية وحديث واتجاه القبلة</small></span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#next"/></svg></a>
+          <a href="#stats"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#stats"/></svg><span><strong>إحصائياتي</strong><small>القراءة والأذكار والتسبيح</small></span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#next"/></svg></a>
+          <a href="#settings"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#sliders"/></svg><span><strong>الإعدادات</strong><small>المواقيت والأصوات والنسخ الاحتياطي</small></span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#next"/></svg></a>
+          <button type="button" id="install"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#download"/></svg><span><strong>تثبيت التطبيق</strong><small>افتحه من شاشتك الرئيسية</small></span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#next"/></svg></button>
+          <button type="button" id="help"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#help"/></svg><span><strong>دليل الاستخدام</strong></span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#next"/></svg></button>
+        </div>
+      </section>
+
       <section class="page" id="view-wird" hidden aria-labelledby="wird-heading">
-        <div class="section-head"><h1 id="wird-heading" tabindex="-1">وردي من القرآن</h1></div>
-        <div class="card">
+        <div class="page-title"><span class="section-icon"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#book"/></svg></span><div><h1 id="wird-heading" tabindex="-1">وردي من القرآن</h1><p>تابع قراءتك من حيث توقفت</p></div></div>
+        <div class="card reading-panel">
           <label class="field">صفحات الورد اليومي<select id="reading-size"></select></label>
-          <progress id="reading-progress" max="604" value="0" aria-label="تقدم ختمة المصحف"></progress>
-          <p id="reading-summary" class="fine"></p>
-          <p id="reading-range" class="emphasis"></p>
+          <div class="reading-meter">
+            <p id="reading-range" class="emphasis"></p>
+            <progress id="reading-progress" max="604" value="0" aria-label="تقدم ختمة المصحف"></progress>
+            <p id="reading-summary" class="fine"></p>
+          </div>
           <div class="actions">
             <button type="button" id="load-wird" class="primary">اقرأ ورد اليوم</button>
             <button type="button" id="finish-wird">أتممت الورد</button>
@@ -121,27 +154,26 @@
       </section>
 
       <section class="page" id="view-azkar" hidden aria-labelledby="azkar-heading">
-        <div class="section-head"><h1 id="azkar-heading" tabindex="-1">الأذكار</h1></div>
+        <div class="page-title"><span class="section-icon"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#spark"/></svg></span><div><h1 id="azkar-heading" tabindex="-1">الأذكار</h1><p>اضغط بعد كل قراءة لتحديث العدد المتبقي</p></div></div>
         <div class="actions segments" aria-label="مجموعات الأذكار">
           <button type="button" data-azkar="morning" aria-pressed="true">الصباح</button>
           <button type="button" data-azkar="evening" aria-pressed="false">المساء</button>
           <button type="button" data-azkar="afterPrayer" aria-pressed="false">بعد الصلاة</button>
         </div>
         <label class="field" id="azkar-prayer-label" hidden>جلسة الأذكار<select id="azkar-prayer"></select></label>
-        <p class="fine">اضغط بعد كل قراءة لتحديث العدد المتبقي.</p>
         <div id="azkar-list" class="azkar-list"></div>
         <button type="button" id="reset-azkar" class="subtle">إعادة عدّ هذه المجموعة</button>
       </section>
 
       <section class="page" id="view-tasbih" hidden aria-labelledby="tasbih-heading">
-        <div class="section-head"><h1 id="tasbih-heading" tabindex="-1">السبحة</h1></div>
+        <div class="page-title"><span class="section-icon"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#beads"/></svg></span><div><h1 id="tasbih-heading" tabindex="-1">السبحة</h1><p>اضغط على الذكر لتسجيل تسبيحة</p></div></div>
         <div class="card score"><span>مجموع التسبيح</span><strong id="tasbih-total">0</strong></div>
         <div id="tasbih-list" class="tiles"></div>
         <button type="button" id="reset-tasbih" class="subtle">تصفير السبحة</button>
       </section>
 
       <section class="page" id="view-daily" hidden aria-labelledby="daily-heading">
-        <div class="section-head"><h1 id="daily-heading" tabindex="-1">آية اليوم والقبلة</h1></div>
+        <div class="page-title"><span class="section-icon"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#compass"/></svg></span><h1 id="daily-heading" tabindex="-1">آية اليوم والقبلة</h1></div>
         <div class="card verse">
           <p id="verse" class="quran"></p><p id="verse-source" class="muted"></p>
           <button type="button" id="new-verse">آية أخرى</button>
@@ -153,20 +185,20 @@
       </section>
 
       <section class="page" id="view-stats" hidden aria-labelledby="stats-heading">
-        <div class="section-head"><h1 id="stats-heading" tabindex="-1">إحصائياتي</h1></div>
+        <div class="page-title"><span class="section-icon"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#stats"/></svg></span><h1 id="stats-heading" tabindex="-1">إحصائياتي</h1></div>
         <div class="tiles" id="stats"></div>
         <p class="fine" id="legacy-stats" hidden></p>
       </section>
 
       <section class="page" id="view-settings" hidden aria-labelledby="settings-heading">
-        <div class="section-head"><h1 id="settings-heading" tabindex="-1">الإعدادات</h1></div>
+        <div class="page-title"><span class="section-icon"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#sliders"/></svg></span><h1 id="settings-heading" tabindex="-1">الإعدادات</h1></div>
         <div class="settings-grid">
           <div class="card">
             <h2>المظهر وحساب المواقيت</h2>
             <label class="field">مظهر التطبيق<select id="theme" data-setting><option value="green">أخضر</option><option value="night">ليلي</option><option value="brown">بني</option><option value="rose">وردي</option></select></label>
             <label class="field">طريقة الحساب<select id="method" data-setting></select></label>
             <label class="field">حساب صلاة العصر<select id="school" data-setting><option value="0">طريقة الجمهور</option><option value="1">المذهب الحنفي</option></select></label>
-            <p class="fine">المواقيت محسوبة وقد تختلف بدقائق عن مسجدك. <a href="https://aladhan.com/prayer-times-api" target="_blank" rel="noopener noreferrer">مصدر المواقيت</a></p>
+            <p class="fine">تُحسب المواقيت على جهازك وقد تختلف بدقائق عن مسجدك.</p>
           </div>
           <div class="card">
             <h2>الأذان وإشعارات الصلاة</h2>
@@ -205,7 +237,7 @@
           </div>
           <div class="card">
             <h2>بياناتي</h2>
-            <p class="fine">يحفظ التطبيق التقدم والإعدادات على هذا الجهاز. تُرسل إحداثيات المدينة أو الموقع التقريبي إلى AlAdhan لحساب المواقيت.</p>
+            <p class="fine">يُحفظ التقدم والموقع وإعدادات التذكيرات على هذا الجهاز.</p>
             <div class="actions">
               <button type="button" id="export">تصدير نسخة احتياطية</button>
               <button type="button" id="import">استيراد نسخة</button>
@@ -220,7 +252,7 @@
     <footer>
       <p>صدقة جارية عن روح أمي. نسألكم الدعاء لها بالرحمة والمغفرة.</p>
       <div><a href="https://www.facebook.com/hussen.gomaa.5" target="_blank" rel="noopener noreferrer">حسين جمعة</a>
-        <a href="https://alquran.cloud/api" target="_blank" rel="noopener noreferrer">مصدر نص القرآن</a>
+        <a href="https://tanzil.net/" target="_blank" rel="noopener noreferrer">نص القرآن من تنزيل</a>
         <a href="https://github.com/Mohamedabdelnaby1/dhakkirni#إضافة-chrome" target="_blank" rel="noopener noreferrer">إضافة Chrome</a></div>
     </footer>
   </div>

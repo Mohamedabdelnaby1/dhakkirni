@@ -97,7 +97,7 @@ async function tick() {
     const day = localParts(now, calendar?.key === key ? calendar.zone : locationFor(settings).zone).day;
     if (calendar?.key !== key || !calendar.days[day] || !calendar.days[shiftDay(day, 1)]) {
       try {
-        calendar = await loadCalendar(settings, now, calendar?.key === key ? calendar.zone : undefined);
+        calendar = await loadCalendar(settings, now);
       } catch {
         if (calendar?.key !== key || !calendar.days[day]) calendar = null;
       }

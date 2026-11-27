@@ -5,7 +5,7 @@ import {
   claimReminders, gpsLocation, inQuietHours, localParts, migrateLegacy, nextPrayer,
   normalizeState, qiblaBearing, readingRange, reduceState, shiftDay,
 } from '../core.js';
-import { parseCalendar } from '../data.js';
+import { loadCalendar, offlinePlace } from '../data.js';
 
 const time = Date.parse;
 const timings = (date, fajr, offset = '+03:00') => Object.fromEntries(
@@ -30,20 +30,18 @@ test('after Isha, the next prayer uses the next calendar month and actual Fajr',
   assert.equal(nextPrayer({ ...calendar, days: { '2026-11-30': calendar.days['2026-11-30'] } }, now), null);
 });
 
-test('calendar validation keeps actual timezone offsets and rejects malformed data', () => {
-  const dates = ['2026-10-29', '2026-10-30'];
-  const rows = dates.map((date, index) => ({
-    timings: Object.fromEntries(Object.keys(PRAYERS).map(key => [key, date + 'T12:00:00+0' + (3 - index) + ':00'])),
-    date: { gregorian: { date: date.split('-').reverse().join('-') }, hijri: { day: '2', month: { number: 5, ar: 'جمادى الأولى' }, year: '1448' } },
-    meta: { timezone: 'Africa/Cairo', method: { name: 'Egyptian' } },
-  }));
-  const result = parseCalendar(rows, '2026-10');
-  assert.equal(result.days[dates[1]].timings.Fajr.at - result.days[dates[0]].timings.Fajr.at, 25 * 60 * 60_000);
-  assert.equal(result.days[dates[0]].hijri.year, 1448);
-  assert.throws(() => parseCalendar([...rows, rows[0]], '2026-10'), /Invalid calendar date/);
-  assert.throws(() => parseCalendar([{
-    ...rows[0], timings: { ...rows[0].timings, Fajr: '<invalid>' },
-  }], '2026-10'), /Invalid time/);
+test('offline calculation resolves GPS timezones, presets, and dates across months', async () => {
+  const settings = normalizeState({ settings: { gps: { lat: 21.543, lon: 39.173 } } }).settings;
+  const place = offlinePlace(settings);
+  assert.equal(place.zone, 'Asia/Riyadh');
+  assert.equal(place.method, 4);
+  const result = await loadCalendar(settings, time('2026-11-30T22:30:00Z'));
+  assert.deepEqual(Object.keys(result.days), ['2026-11-30', '2026-12-01', '2026-12-02']);
+  const day = result.days['2026-12-01'];
+  assert.deepEqual(Object.keys(day.timings), Object.keys(PRAYERS));
+  assert.equal(localParts(day.timings.Fajr.at, place.zone).day, '2026-12-01');
+  assert.ok(day.timings.Fajr.at < day.timings.Dhuhr.at && day.timings.Asr.at < day.timings.Isha.at);
+  assert.equal(day.hijri.year, 1448);
 });
 
 test('local midnight and overnight quiet hours are based on the selected timezone', () => {

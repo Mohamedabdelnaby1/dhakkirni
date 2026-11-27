@@ -1,9 +1,13 @@
 {
   "name": "dhakkirni",
   "private": true,
-  "version": "4.0.0",
+  "version": "4.1.0",
   "type": "module",
   "scripts": {
     "test": "node --test"
+  },
+  "dependencies": {
+    "adhan": "4.4.6",
+    "tz-lookup": "6.1.25"
   }
 }

@@ -3,14 +3,18 @@ import {
   INTERVALS, MINUTE, READING_SIZES, TOTAL_PAGES, calculationKey, claimReminders, inQuietHours,
   localParts, locationFor, nextPrayer, normalizeState, qiblaBearing, readingRange, reduceState, shiftDay,
 } from './core.js';
-import { clearCalendarRetry, loadCalendar, loadQuranPage } from './data.js';
+import { loadCalendar, loadQuranPage } from './data.js';
+import { updateAndroidPlan } from './android-plan.js';
 import { createPlayer } from './player.js';
+import { makeNotificationController, nativeNotifications, notificationStore } from './notifications.js';
 import { onWebChange, persistentStorage, webState } from './web-state.js';
 
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const inChrome = location.protocol === 'chrome-extension:';
-const views = new Set(['prayer', 'wird', 'azkar', 'tasbih', 'daily', 'stats', 'settings']);
+const views = new Set(['prayer', 'wird', 'azkar', 'tasbih', 'daily', 'stats', 'settings', 'more', 'notifications']);
+const moreViews = new Set(['daily', 'stats', 'settings']);
+const prayerIcons = { Fajr: 'fajr', Sunrise: 'fajr', Dhuhr: 'sun', Asr: 'sun', Maghrib: 'sunset', Isha: 'moon' };
 const dayFormat = new Intl.DateTimeFormat('ar-u-nu-latn', { dateStyle: 'full', timeZone: 'UTC' });
 const timeFormats = new Map();
 let state = normalizeState();
@@ -36,12 +40,29 @@ let syncAgain = false;
 let lastPrayerSignature = '';
 let lastAzkarSignature = '';
 let settingsRendered = false;
+let nativePlanTimer;
 
 function make(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
   if (className) node.className = className;
   return node;
+}
+
+function icon(name) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  const use = document.createElementNS(namespace, 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', 'icons/ui.svg#' + name);
+  svg.append(use);
+  return svg;
+}
+
+function locationNotice(value, alert = true) {
+  $('location-status').dataset.alert = String(alert);
+  show('location-status', value);
 }
 
 function show(id, value) {
@@ -92,6 +113,7 @@ async function sync() {
   pendingStateRead = true;
   try {
     absorb(await (inChrome ? chromeRequest('state') : webState()));
+    if (nativeNotifications) scheduleAndroid();
   } catch {
     notifyApp('تعذّر قراءة البيانات المحفوظة. حاول إعادة فتح التطبيق.');
   } finally {
@@ -107,6 +129,7 @@ async function change(action) {
   try {
     const updated = await (inChrome ? chromeRequest('action', { action }) : webState(current => reduceState(current, action, Date.now())));
     absorb(updated);
+    if (nativeNotifications && ['settings', 'readingSize', 'finishWird', 'resetWird', 'pause', 'snoozeWird', 'import'].includes(action.type)) scheduleAndroid();
     return true;
   } catch {
     settingsRendered = false;
@@ -117,6 +140,15 @@ async function change(action) {
 }
 
 function settings(patch) { return change({ type: 'settings', patch }); }
+
+function scheduleAndroid() {
+  clearTimeout(nativePlanTimer);
+  nativePlanTimer = setTimeout(() => {
+    void updateAndroidPlan(nativeNotifications, state)
+      .then(() => notificationController.report())
+      .catch(() => notifyApp('تعذّر تجهيز جدول الإشعارات على الجهاز.'));
+  }, 110);
+}
 
 function fmtTime(value, zone) {
   const key = zone ?? '';
@@ -167,7 +199,8 @@ function refreshPrayerClock(now = Date.now()) {
     lastPrayerSignature = signature;
     $('prayer-list').replaceChildren(...Object.entries(PRAYERS).map(([key, name]) => {
       const row = make('li');
-      const label = make('span', name);
+      const label = make('span');
+      label.append(icon(prayerIcons[key]), document.createTextNode(name));
       const when = make('time', today ? fmtTime(today.timings[key].at, zone) : '—');
       if (today) when.dateTime = new Date(today.timings[key].at).toISOString();
       if (next?.key === key && next.date === day) {
@@ -186,9 +219,8 @@ function refreshPrayerClock(now = Date.now()) {
     : inQuietHours(state.settings, now, zone) ? 'وضع النوم مُفعّل الآن.' : '');
 }
 
-async function refreshCalendar(force = false, immediateRetry = false) {
+async function refreshCalendar(force = false) {
   if (!force && (calendarLoading || Date.now() - lastRefresh < 65_000)) return;
-  if (immediateRetry) clearCalendarRetry();
   const request = ++calendarRequest;
   const chosen = state.settings;
   const key = calculationKey(chosen);
@@ -197,24 +229,25 @@ async function refreshCalendar(force = false, immediateRetry = false) {
   calendarLoading = true;
   $('retry-calendar').hidden = true;
   lastRefresh = Date.now();
-  if (!existing) show('location-status', 'جاري تحميل مواقيت ' + place.label + '…');
+  if (!existing) locationNotice('جاري تحميل مواقيت ' + place.label + '…');
   refreshPrayerClock();
   try {
-    const updated = await loadCalendar(chosen, Date.now(), existing?.zone);
+    const updated = await loadCalendar(chosen, Date.now());
     if (request !== calendarRequest) return;
     calendar = updated;
     const day = localParts(Date.now(), calendar.zone).day;
     const hasTomorrow = Boolean(calendar.days[shiftDay(day, 1)]);
     $('retry-calendar').hidden = hasTomorrow;
-    show('location-status', !hasTomorrow ? 'مواقيت اليوم متاحة. تعذّر تحميل مواقيت الغد.' :
-      navigator.onLine === false ? 'المواقيت محفوظة على الجهاز.' : 'المواقيت بتوقيت ' + place.label + '.');
+    locationNotice(!hasTomorrow ? 'مواقيت اليوم متاحة. تعذّر حساب مواقيت الغد.' :
+      navigator.onLine === false ? 'المواقيت محسوبة ومحفوظة على الجهاز.' : 'المواقيت بتوقيت ' + place.label + '.',
+    !hasTomorrow || navigator.onLine === false);
   } catch {
     if (request !== calendarRequest) return;
     const day = localParts(Date.now(), existing?.zone ?? place.zone).day;
     calendar = existing?.days[day] ? existing : null;
     $('retry-calendar').hidden = false;
-    show('location-status', calendar ? 'تُعرض المواقيت المحفوظة. تعذّر تحديثها.' :
-      'تعذّر تحميل مواقيت هذا الموقع. اتصل بالإنترنت وحاول مرة أخرى.');
+    locationNotice(calendar ? 'تُعرض المواقيت المحفوظة. تعذّر تحديثها.' :
+      'تعذّر حساب مواقيت هذا الموقع. جرّب اختيار مدينة أو طريقة حساب أخرى.');
   } finally {
     if (request === calendarRequest) {
       calendarLoading = false;
@@ -224,13 +257,27 @@ async function refreshCalendar(force = false, immediateRetry = false) {
 }
 
 function locate() {
+  if (nativeNotifications) {
+    const request = ++locationRequest;
+    $('locate').disabled = true;
+    locationNotice('جاري تحديد الموقع من GPS…');
+    document.addEventListener('dhakkirni-location', async ({ detail }) => {
+      if (request !== locationRequest) return;
+      $('locate').disabled = false;
+      if (!detail) { locationNotice('تعذّر تحديد الموقع. فعّل GPS أو اختر مدينتك.'); return; }
+      await settings({ gps: detail });
+      void refreshCalendar(true);
+    }, { once: true });
+    nativeNotifications.locateOffline();
+    return;
+  }
   if (!navigator.geolocation) {
-    show('location-status', 'تحديد الموقع غير متاح في هذا المتصفح.');
+    locationNotice('تحديد الموقع غير متاح في هذا المتصفح.');
     return;
   }
   const request = ++locationRequest;
   $('locate').disabled = true;
-  show('location-status', 'في انتظار إذن تحديد الموقع…');
+  locationNotice('في انتظار إذن تحديد الموقع…');
   navigator.geolocation.getCurrentPosition(async ({ coords }) => {
     if (request !== locationRequest) return;
     $('locate').disabled = false;
@@ -240,7 +287,7 @@ function locate() {
   }, error => {
     if (request !== locationRequest) return;
     $('locate').disabled = false;
-    show('location-status', error.code === 1 ? 'إذن الموقع مرفوض. يمكنك اختيار المدينة من القائمة.' :
+    locationNotice(error.code === 1 ? 'إذن الموقع مرفوض. يمكنك اختيار المدينة من القائمة.' :
       'تعذّر تحديد الموقع. حاول مرة أخرى أو اختر مدينتك.');
   }, { timeout: 10_000, maximumAge: 300_000 });
 }
@@ -335,7 +382,7 @@ async function readWird() {
     openedReading = start + ':' + end;
     show('wird-status', 'وردك جاهز للقراءة.');
   } catch {
-    if (request === readingRequest) show('wird-status', 'بعض الصفحات غير متاحة. اتصل بالإنترنت ثم حاول مرة أخرى.');
+    if (request === readingRequest) show('wird-status', 'تعذّر فتح ملف القرآن على هذا الجهاز. حاول مرة أخرى.');
   } finally {
     if (request === readingRequest) {
       readingActive = false;
@@ -417,11 +464,14 @@ function route() {
   }
   const before = activeView;
   activeView = view;
+  document.body.dataset.view = view;
   for (const name of views) $('view-' + name).hidden = name !== view;
   all('[data-view]').forEach(link => {
     if (link.dataset.view === view) link.setAttribute('aria-current', 'page');
+    else if (link.dataset.view === 'more' && moreViews.has(view)) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
   });
+  if (view === 'notifications' && !inChrome) notificationController.report();
   if (before && before !== view) {
     const target = $(view + '-heading') ?? $('main');
     target.focus({ preventScroll: true });
@@ -475,29 +525,87 @@ async function trySound(sound) {
   }
 }
 
-function notificationControls() {
-  const button = $('enable-notifications');
-  button.disabled = !('Notification' in window) || Notification.permission !== 'default';
-  button.textContent = !('Notification' in window) ? 'الإشعارات غير متاحة هنا' :
-    Notification.permission === 'granted' ? 'الإشعارات مسموحة' :
-      Notification.permission === 'denied' ? 'الإشعارات محظورة في المتصفح' : 'السماح بالإشعارات';
+function renderNotificationControls(info) {
+  const { native, active, exact, denied, needsInstall, local, ready, busy, unsupported, feedback } = info;
+  const title = native ? active ? 'الإشعارات المحلية مفعّلة' : denied ? 'اسمح لإشعارات ذكّرني' : 'إشعارات الجهاز متوقفة'
+    : denied ? 'الإشعارات محظورة لهذا التطبيق' : local ? 'إشعارات الويب مفعّلة أثناء الاستخدام'
+      : unsupported || needsInstall ? 'إشعارات النظام غير متاحة في هذا المتصفح' : 'إشعارات الويب متوقفة';
+  const hint = native ? active && !exact ? 'الإشعارات تعمل محليًا. اسمح بالمنبّهات الدقيقة لتحسين توقيت وصولها.' :
+    'تصل التذكيرات محليًا بعد إغلاق التطبيق، وفق أذونات Android وإعداداته.' :
+    denied ? 'يمكنك السماح بالإشعارات من إعدادات المتصفح.' :
+      'تعرض نسخة الويب التنبيهات أثناء فتح التطبيق. الجدولة بعد الإغلاق متاحة في تطبيق Android.';
+  show('push-status', title);
+  show('push-help', hint);
+  if (feedback) show('push-feedback', feedback);
+  show('notifications-shortcut', active || local ? 'إدارة الإشعارات' : 'تفعيل الإشعارات');
+  const enable = $('enable-notifications');
+  enable.hidden = native ? active && exact : denied || needsInstall || unsupported || local;
+  enable.disabled = busy || !ready;
+  enable.textContent = native && active ? 'السماح بالمنبّهات الدقيقة' : 'تفعيل الإشعارات';
+  $('push-install').hidden = !needsInstall;
+  $('test-notification').hidden = !(active || local);
+  $('test-notification').disabled = busy || !ready;
+  $('disable-notifications').hidden = !(active || local);
+  $('disable-notifications').disabled = busy;
+  if (!inChrome) show('platform-note', native ? 'تُجدول التذكيرات على هذا الجهاز.' : 'تعتمد تنبيهات الويب على بقاء التطبيق مفتوحًا.');
+  void renderInbox();
+}
+
+let inboxSignature = '';
+async function renderInbox() {
+  if (inChrome) return;
+  let messages;
+  try { messages = await notificationStore.inbox(); } catch { return; }
+  const unread = messages.filter(message => message.unread).length;
+  const badge = $('notice-badge');
+  badge.hidden = !unread;
+  badge.textContent = unread > 9 ? '9+' : unread;
+  badge.parentElement.setAttribute('aria-label', unread ? 'الإشعارات، غير مقروءة: ' + unread : 'الإشعارات');
+  $('mark-notifications').hidden = !unread;
+  $('inbox-empty').hidden = Boolean(messages.length);
+  const signature = messages.map(message => message.id + ':' + Number(message.unread)).join('|');
+  if (signature === inboxSignature) return;
+  inboxSignature = signature;
+  $('inbox-list').replaceChildren(...messages.map(message => {
+    const item = make('li', undefined, message.unread ? 'unread' : '');
+    const link = make('a');
+    link.href = '#' + message.view;
+    link.append(icon(message.unread ? 'bell' : 'check'));
+    const text = make('span');
+    text.append(make('strong', message.title), make('small', message.body));
+    const time = make('time', fmtTime(message.date));
+    time.dateTime = new Date(message.date).toISOString();
+    link.append(text, time);
+    link.addEventListener('click', async () => {
+      await notificationStore.read(message.id);
+      await notificationStore.badge();
+      void renderInbox();
+    });
+    item.append(link);
+    return item;
+  }));
 }
 
 let registration;
+const notificationController = makeNotificationController(renderNotificationControls);
 async function systemNotice(event) {
-  if (!registration?.active || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (!registration?.active || !notificationController.allowsLocal()) return;
   try {
     await registration.showNotification(event.title, {
       body: event.body, tag: event.id, lang: 'ar', dir: 'rtl',
-      icon: new URL('./icons/icon192.png', import.meta.url).href, data: { view: event.view }, silent: Boolean(event.sound),
+      icon: new URL('./icons/icon192.png', import.meta.url).href, data: { view: event.view, id: event.id }, silent: Boolean(event.sound),
     });
+    await notificationStore.save(event);
+    await notificationStore.badge();
+    void renderInbox();
   } catch {
-    notificationControls();
+    notificationController.report();
   }
 }
 
 async function webTick() {
   if (scheduleActive || (!soundAllowed && document.visibilityState === 'hidden')) return;
+  if (nativeNotifications && JSON.parse(nativeNotifications.getNotificationState()).active) return;
   scheduleActive = true;
   try {
     let events;
@@ -548,7 +656,7 @@ function setupControls() {
     const button = make('button', undefined, 'counter');
     const counter = make('span');
     counter.id = 'counter-' + index;
-    button.append(make('span', text), counter);
+    button.append(icon('plus'), make('span', text), counter);
     button.addEventListener('click', () => { void change({ type: 'tasbih', index }); });
     return button;
   }));
@@ -557,7 +665,7 @@ function setupControls() {
       const item = make('div', undefined, 'card stat');
       const number = make('strong', '0');
       number.id = 'stat-' + index;
-      item.append(number, make('span', label));
+      item.append(icon(['beads', 'spark', 'bell', 'book', 'clock', 'stats'][index]), number, make('span', label));
       return item;
     }));
   all('[data-setting]').forEach(input => input.addEventListener('change', () => {
@@ -573,6 +681,19 @@ function setupControls() {
 
 function todayAction(type) { return { type, day: localParts(Date.now()).day }; }
 
+async function importBackup(content) {
+  try {
+    if (content.length > 512_000) throw new Error('Large file');
+    const data = JSON.parse(content);
+    if (data.format !== 'dhakkirni' || data.version !== 1 || !data.state?.settings || !data.state?.wird ||
+        !Array.isArray(data.state.tasbih)) throw new Error('Invalid backup');
+    if (!confirm('استيراد النسخة سيستبدل التقدم والإعدادات الحالية. تتابع؟')) return;
+    if (await change({ type: 'import', state: data.state })) show('backup-status', 'تم استيراد النسخة.');
+  } catch {
+    show('backup-status', 'الملف ليس نسخة احتياطية صالحة من ذكّرني.');
+  }
+}
+
 function bind() {
   $('city').addEventListener('change', async event => {
     locationRequest++;
@@ -580,7 +701,7 @@ function bind() {
     await settings({ city: event.target.value, gps: null });
   });
   $('locate').addEventListener('click', locate);
-  $('retry-calendar').addEventListener('click', () => { void refreshCalendar(true, true); });
+  $('retry-calendar').addEventListener('click', () => { void refreshCalendar(true); });
   $('reading-size').addEventListener('change', event => { void change({ type: 'readingSize', value: +event.target.value }); });
   $('load-wird').addEventListener('click', readWird);
   $('snooze-wird').addEventListener('click', async () => {
@@ -622,26 +743,39 @@ function bind() {
     'اختر مدينتك أو استخدم موقعك لرؤية المواقيت والعد التنازلي واتجاه القبلة.',
     'من الورد، اقرأ الصفحات ثم اضغط «أتممت الورد». تقدر تسجّل الأذكار والتسبيح حتى بدون إنترنت.',
     inChrome ? 'ثبّت الإضافة على Chrome لتستقبل التذكيرات أثناء تشغيل المتصفح.' :
-      'فعّل الصوت واسمح بالإشعارات من صفحة الصلاة. اترك التطبيق مفتوحًا للتذكيرات أثناء استخدام نسخة الويب.'));
+      'من مركز الإشعارات يمكنك تفعيل تنبيهات الجهاز وإرسال اختبار. صوت الأذان يعمل أثناء فتح التطبيق.'));
   $('close-guide').addEventListener('click', () => $('guide').close());
   $('notice-dismiss').addEventListener('click', () => { $('notice').hidden = true; });
   $('notice-open').addEventListener('click', () => { $('notice').hidden = true; });
   $('enable-sound').addEventListener('click', () => { void trySound('dhikr'); });
-  $('enable-notifications').addEventListener('click', async () => {
-    try { await Notification.requestPermission(); } catch { /* Mobile settings vary by browser. */ }
-    notificationControls();
+  $('enable-notifications').addEventListener('click', notificationController.enable);
+  $('disable-notifications').addEventListener('click', notificationController.disable);
+  $('test-notification').addEventListener('click', notificationController.test);
+  $('push-install').addEventListener('click', installApp);
+  $('mark-notifications').addEventListener('click', async () => {
+    await notificationStore.read();
+    await notificationStore.badge();
+    void renderInbox();
   });
   all('[data-sound]').forEach(button => button.addEventListener('click', () => { void trySound(button.dataset.sound); }));
   all('[data-stop]').forEach(button => button.addEventListener('click', async () => {
     try {
       if (inChrome) await chromeRequest('stop');
-      else player.stop();
+      else {
+        if (nativeNotifications) nativeNotifications.stopSound();
+        player.stop();
+      }
       show('settings-sound', 'تم إيقاف الصوت.');
       show('audio-state', 'تم إيقاف الصوت.');
     } catch { showSoundError(); }
   }));
   $('export').addEventListener('click', () => {
     const content = JSON.stringify({ format: 'dhakkirni', version: 1, state: normalizeState(state, false) }, null, 2);
+    if (nativeNotifications) {
+      nativeNotifications.exportData(content);
+      show('backup-status', 'اختر مكان حفظ النسخة الاحتياطية.');
+      return;
+    }
     const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
     const link = make('a');
     link.href = url;
@@ -650,18 +784,18 @@ function bind() {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
     show('backup-status', 'تم تجهيز النسخة الاحتياطية للتنزيل.');
   });
-  $('import').addEventListener('click', () => $('import-file').click());
+  $('import').addEventListener('click', () => {
+    if (nativeNotifications) nativeNotifications.importData();
+    else $('import-file').click();
+  });
+  document.addEventListener('dhakkirni-import', ({ detail }) => { if (typeof detail === 'string') void importBackup(detail); });
   $('import-file').addEventListener('change', async event => {
     const [file] = event.target.files;
     event.target.value = '';
     if (!file) return;
     try {
       if (file.size > 512_000) throw new Error('Large file');
-      const data = JSON.parse(await file.text());
-      if (data.format !== 'dhakkirni' || data.version !== 1 || !data.state?.settings || !data.state?.wird ||
-          !Array.isArray(data.state.tasbih)) throw new Error('Invalid backup');
-      if (!confirm('استيراد النسخة سيستبدل التقدم والإعدادات الحالية. تتابع؟')) return;
-      if (await change({ type: 'import', state: data.state })) show('backup-status', 'تم استيراد النسخة.');
+      await importBackup(await file.text());
     } catch {
       show('backup-status', 'الملف ليس نسخة احتياطية صالحة من ذكّرني.');
     }
@@ -673,30 +807,42 @@ async function init() {
   bind();
   route();
   addEventListener('hashchange', route);
-  $('install').hidden = inChrome || standalone();
+  $('install').hidden = inChrome || Boolean(nativeNotifications) || standalone();
   $('activate-actions').hidden = inChrome;
-  show('platform-note', inChrome ? 'تعمل التنبيهات أثناء تشغيل Chrome وفق إعدادات النظام.' :
-    'التذكيرات والصوت أثناء فتح التطبيق. عند إغلاقه أو نوم الجهاز قد يتوقف تشغيلها.');
+  const initialState = sync();
   if (inChrome) {
+    show('platform-note', 'تعمل التنبيهات أثناء تشغيل Chrome وفق إعدادات النظام.');
+    show('push-status', 'إشعارات إضافة Chrome');
+    show('push-help', 'تظهر تنبيهات الإضافة أثناء تشغيل Chrome وفق إعدادات الإشعارات في النظام.');
+    $('enable-notifications').hidden = true;
     void chrome.tabs.getCurrent().then(tab => { if (!tab) document.body.dataset.extension = 'true'; });
     chrome.storage.onChanged.addListener((updates, area) => { if (area === 'local' && updates.stateV4) void sync(); });
+  } else if (nativeNotifications) {
+    onWebChange(() => { void sync(); });
+    document.addEventListener('dhakkirni-native', () => notificationController.report());
+    void notificationController.initialise();
   } else {
     onWebChange(() => { void sync(); });
-    notificationControls();
+    notificationController.report();
     addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; });
     addEventListener('appinstalled', () => { $('install').hidden = true; });
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', event => {
-        if (event.data?.type === 'reminderView' && ['prayer', 'wird', 'azkar-morning', 'azkar-evening', 'daily'].includes(event.data.view)) {
+        if (event.data?.type === 'reminderView' && ['prayer', 'wird', 'azkar-morning', 'azkar-evening', 'daily', 'notifications'].includes(event.data.view)) {
           location.hash = event.data.view;
         }
+        if (event.data?.type === 'inboxChanged') void renderInbox();
       });
       void navigator.serviceWorker.register('./sw.js')
-        .then(async () => { registration = await navigator.serviceWorker.ready; })
+        .then(async () => {
+          registration = await navigator.serviceWorker.ready;
+          await initialState;
+          await notificationController.initialise(registration);
+        })
         .catch(() => notifyApp('تعذّر تجهيز التشغيل بدون إنترنت. يمكنك الاستمرار في استخدام التطبيق.'));
     }
   }
-  await sync();
+  await initialState;
   if (!lastRefresh) void refreshCalendar(true);
   setInterval(() => {
     const now = Date.now();
@@ -709,12 +855,14 @@ async function init() {
     void refreshCalendar();
     if (!inChrome) void webTick();
   }, 12_000);
-  addEventListener('online', () => { void refreshCalendar(true, true); });
+  addEventListener('online', () => {
+    void refreshCalendar(true);
+  });
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible') {
       await sync();
       void refreshCalendar();
-      if (!inChrome) { notificationControls(); void webTick(); }
+      if (!inChrome) { notificationController.report(); void webTick(); }
     }
   });
   if (!inChrome) void webTick();
