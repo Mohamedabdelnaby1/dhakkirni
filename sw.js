@@ -2,10 +2,10 @@ importScripts('./notification-store.js');
 
 const scope = self.registration.scope;
 const prefix = 'dhakkirni-shell:' + scope;
-const version = prefix + ':4.1.0-local';
+const version = prefix + ':4.1.0-local-r2';
 const files = [
   'index.html', 'app.css', 'app.js', 'content.js', 'core.js', 'data.js', 'player.js', 'web-state.js',
-  'notification-store.js', 'notifications.js', 'android-plan.js', 'icons/ui.svg', 'icons/prayer-arch.svg',
+  'notification-store.js', 'notifications.js', 'android-plan.js', 'icons/ui.svg', 'icons/prayer-arch.svg', 'icons/notification-badge.png',
   'vendor/prayer.mjs', 'assets/quran-uthmani.json',
   'fonts/sans-arabic.woff2', 'fonts/naskh-arabic.woff2',
   'manifest.webmanifest', 'icons/icon16.png', 'icons/icon128.png', 'icons/icon192.png',

@@ -41,6 +41,7 @@ let lastPrayerSignature = '';
 let lastAzkarSignature = '';
 let settingsRendered = false;
 let nativePlanTimer;
+let nativeRemindersToday = 0;
 
 function make(tag, text, className) {
   const node = document.createElement(tag);
@@ -298,7 +299,7 @@ function renderCounters(now) {
   const index = state.manual.day === today ? state.manual.index : 0;
   show('manual-text', DHIKRS[index].text);
   show('manual-count', 'هذا الذكر: ' + counts[index] + ' · مجموع اليوم: ' + sum(counts));
-  const automatic = state.automatic.day === today ? state.automatic.count : 0;
+  const automatic = (state.automatic.day === today ? state.automatic.count : 0) + nativeRemindersToday;
   show('reminder-status', state.settings.salawatEnabled ? 'تذكير الأذكار ' + intervalLabel(state.settings.salawatInterval) +
     ' · تذكيرات اليوم: ' + automatic : 'تذكير الأذكار الدوري متوقف.');
   show('tasbih-total', sum(state.tasbih));
@@ -527,6 +528,10 @@ async function trySound(sound) {
 
 function renderNotificationControls(info) {
   const { native, active, exact, denied, needsInstall, local, ready, busy, unsupported, feedback } = info;
+  if (native && nativeRemindersToday !== (info.remindersToday ?? 0)) {
+    nativeRemindersToday = info.remindersToday ?? 0;
+    renderCounters(Date.now());
+  }
   const title = native ? active ? 'الإشعارات المحلية مفعّلة' : denied ? 'اسمح لإشعارات ذكّرني' : 'إشعارات الجهاز متوقفة'
     : denied ? 'الإشعارات محظورة لهذا التطبيق' : local ? 'إشعارات الويب مفعّلة أثناء الاستخدام'
       : unsupported || needsInstall ? 'إشعارات النظام غير متاحة في هذا المتصفح' : 'إشعارات الويب متوقفة';
@@ -593,7 +598,9 @@ async function systemNotice(event) {
   try {
     await registration.showNotification(event.title, {
       body: event.body, tag: event.id, lang: 'ar', dir: 'rtl',
-      icon: new URL('./icons/icon192.png', import.meta.url).href, data: { view: event.view, id: event.id }, silent: Boolean(event.sound),
+      icon: new URL('./icons/icon192.png', import.meta.url).href,
+      badge: new URL('./icons/notification-badge.png', import.meta.url).href,
+      data: { view: event.view, id: event.id }, silent: Boolean(event.sound),
     });
     await notificationStore.save(event);
     await notificationStore.badge();

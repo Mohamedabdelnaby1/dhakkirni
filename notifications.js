@@ -78,7 +78,8 @@ export function makeNotificationController(onChange) {
     const event = { id: 'test:' + Date.now(), view: 'notifications', title: 'إشعارات ذكّرني تعمل', body: 'وصل إشعار أثناء فتح التطبيق.' };
     try {
       await registration.showNotification(event.title, {
-        tag: event.id, body: event.body, icon: './icons/icon192.png', data: { view: event.view, id: event.id }, lang: 'ar', dir: 'rtl',
+        tag: event.id, body: event.body, icon: './icons/icon192.png', badge: './icons/notification-badge.png',
+        data: { view: event.view, id: event.id }, lang: 'ar', dir: 'rtl',
       });
       await store.save(event);
       await store.badge();
